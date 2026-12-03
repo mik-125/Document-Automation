@@ -116,6 +116,8 @@ With a published PDF template whose samples clearly show a Weekly Test section, 
 
 - Everything stays local in `data/` at the repository root, or in `BRIGHTLINE_DATA_DIR` if you set one. That includes the database, uploads, OAuth credentials, and generated reports. Git ignores this folder.
 - Never commit student data, completed samples, generated reports, OAuth client files, or tokens. `.env` and credential-like JSON files are also ignored by Git.
+- Use **Data Inbox → Clear student data and reports…** to remove the local roster, weeks, scores, comments, import records, and generated report files. Type `CLEAR` to confirm. Classes, templates, completed samples, and the Google connection are kept.
+- **Connections → Clear local data…** also removes classes, templates, and completed samples.
 - Clearing data in Brightline does not delete files it has already created in Google Drive.
 
 ## Security

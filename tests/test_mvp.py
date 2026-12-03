@@ -1430,6 +1430,83 @@ class DatabaseReadinessTests(unittest.TestCase):
                 self.assertEqual(database.get_setting(key), value)
             self.assertEqual(database.get_setting("google_sheets_last_sync"), "")
 
+    def test_inbox_reset_clears_student_data_and_reports_but_keeps_class_setup(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            database = Database(root / "brightline.db")
+            class_item = database.upsert_class("Economics")
+            class_id = class_item["id"]
+            student = database.create_student(class_id=class_id, name="Example Student")
+            periods = [
+                database.ensure_period("2026-08-17", "2026-08-23", "Week 1"),
+                database.ensure_period("2026-08-24", "2026-08-30", "Week 2"),
+            ]
+            week_id = periods[0]["id"]
+            database.select_period(week_id)
+            database.select_class_period(class_id, week_id)
+            import_id = database.add_import("scores.csv", "assignment", "done", "", week_id)
+            database.link_import_entities(import_id, {"student": {student["id"]}})
+            issue_id = database.add_issue(
+                kind="comment", class_id=class_id, source_name="comments.pdf",
+                subject_name="Example Match", payload={}, candidate_ids=[], period_id=week_id,
+            )
+            report = root / "reports" / "student.pdf"
+            export = root / "exports" / "class.zip"
+            template = root / "templates" / class_id / "blank.pdf"
+            sample = root / "examples" / class_id / "sample.pdf"
+            for path in (report, export, template, sample):
+                path.parent.mkdir(parents=True)
+                path.write_bytes(b"synthetic fixture")
+            archives = [
+                database.archive_report({**student, "class_name": class_item["name"]}, period["id"], report)
+                for period in periods
+            ]
+            pdf_template = database.create_template_version(
+                class_id=class_id, name="Class layout", source_pdf_path=template,
+                source_sha256="synthetic", page_width=612, page_height=792, page_count=1,
+                mapping={},
+            )
+            database.set_setting(f"class_template_{class_id}", '{"document_id":"example-doc"}')
+            database.set_setting("google_connection_account", "reports@example.test")
+            database.set_setting("sheet_source_assignment", '{"spreadsheet_id":"example-sheet"}')
+
+            handler = Mock(spec=app_server.AppHandler)
+            handler._path.return_value = "/api/reset/student-data"
+            with patch.multiple(
+                app_server, DB=database, REPORT_DIR=report.parent, EXPORT_DIR=export.parent,
+                EXAMPLE_DIR=root / "examples", PDF_TEMPLATE_DIR=root / "templates",
+            ):
+                handler._read_json.return_value = {"confirm": "true"}
+                app_server.AppHandler.do_POST(handler)
+                self.assertEqual(handler._send_json.call_args.args[1], 400)
+                self.assertIsNotNone(database.get_student(student["id"]))
+                self.assertTrue(report.exists())
+
+                handler._read_json.return_value = {"confirm": True}
+                for _ in range(2):
+                    app_server.AppHandler.do_POST(handler)
+                    result = handler._send_json.call_args.args[0]
+                    self.assertTrue(result["ok"])
+                    for key in ("students", "periods", "files", "issues", "reports"):
+                        self.assertEqual(result["state"][key], [], key)
+                    self.assertEqual([item["id"] for item in result["state"]["classes"]], [class_id])
+
+            self.assertIsNone(database.get_student(student["id"]))
+            self.assertIsNone(database.get_import(import_id))
+            self.assertIsNone(database.get_issue(issue_id))
+            self.assertIsNone(database.import_id_for_entity("student", student["id"]))
+            for archive in archives:
+                self.assertIsNone(database.get_archived_report(archive["id"]))
+            self.assertEqual(database.get_setting("selected_period_id"), "")
+            self.assertEqual(database.get_setting("sheet_source_assignment"), "")
+            self.assertEqual(database.get_setting("google_connection_account"), "reports@example.test")
+            self.assertEqual(database.get_setting(f"class_template_{class_id}"), '{"document_id":"example-doc"}')
+            self.assertIsNotNone(database.get_template_version(pdf_template["id"]))
+            self.assertFalse(report.parent.exists())
+            self.assertFalse(export.parent.exists())
+            self.assertTrue(template.is_file())
+            self.assertTrue(sample.is_file())
+
     def test_external_ids_distinguish_identical_names(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             database = Database(Path(folder) / "brightline.db")

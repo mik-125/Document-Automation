@@ -1421,24 +1421,22 @@ class Database:
             db.execute("DELETE FROM template_versions WHERE id = ?", (template_id,))
         return existing
 
-    def clear_all(self) -> None:
+    def clear_all(self, *, keep_class_setup: bool = False) -> None:
         with self.connect() as db:
             db.execute("DELETE FROM issues")
             db.execute("DELETE FROM report_archive")
-            db.execute("DELETE FROM reports")
-            db.execute("DELETE FROM template_versions")
-            db.execute("DELETE FROM period_exams")
-            db.execute("DELETE FROM exams")
-            db.execute("DELETE FROM homework_periods")
-            db.execute("DELETE FROM class_periods")
+            # Student and period foreign keys cascade to scores, comments, and selections.
             db.execute("DELETE FROM students")
-            db.execute("DELETE FROM classes")
             db.execute("DELETE FROM imports")
             db.execute("DELETE FROM periods")
+            if not keep_class_setup:
+                db.execute("DELETE FROM classes")
             db.execute(
                 "DELETE FROM settings WHERE key NOT LIKE 'google_connection_%' "
                 "AND key NOT IN ('google_output_folder_id', 'google_output_folder_name', "
-                "'google_output_folder_verified', 'google_sheets_verified', 'google_docs_verified')"
+                "'google_output_folder_verified', 'google_sheets_verified', 'google_docs_verified') "
+                "AND (? = 0 OR key NOT GLOB 'class_template_*')",
+                (keep_class_setup,),
             )
 
     def state(self) -> dict[str, Any]:

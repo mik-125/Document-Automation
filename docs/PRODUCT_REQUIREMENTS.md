@@ -16,6 +16,11 @@ files. They must be considered when changing the application or reviewing a PR.
 - Version code, documentation, and clearly synthetic tests. Do not version local
   databases, uploaded files, generated student reports, credentials, tokens, or
   machine-specific settings. Preserve existing local uploads during Git operations.
+- The Data Inbox reset requires typing `CLEAR` and removes local student records,
+  reporting periods, scores, comments, import history, review items, generated
+  reports, and exports across all weeks. It keeps classes, templates and mappings,
+  completed samples, the Google connection, and existing Google Drive files.
+- The full reset in Connections also clears classes, templates, and completed samples.
 
 Brightline serves the app only over loopback. Public tunnels are unsupported.
 

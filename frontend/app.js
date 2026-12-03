@@ -369,6 +369,7 @@ function openModal(html) {
 }
 
 function closeModal() {
+  if ($("#student-reset-form[aria-busy='true']")) return;
   if (uploadSession) {
     captureUploadFields();
     persistUploadDraftPeriods();
@@ -378,6 +379,46 @@ function closeModal() {
   $("#modal").className = "modal";
   $("#modal").innerHTML = "";
   unlockPageScroll();
+}
+
+function confirmStudentDataReset() {
+  openModal(`
+    <h2>Clear student data and reports?</h2>
+    <p>This permanently clears student records, reporting weeks, scores, comments, import history, and generated PDFs and ZIPs stored by Brightline. Your class templates, completed samples, and Google Drive files are kept.</p>
+    <form id="student-reset-form">
+      <label><span>Type CLEAR to confirm</span><input name="confirmation" required pattern="CLEAR" autocomplete="off" autocapitalize="characters" spellcheck="false" /></label>
+      <p data-reset-error role="alert" hidden></p>
+      <div class="modal-footer">
+        <button class="secondary-button" type="button" data-close-modal>Cancel</button>
+        <button class="secondary-button danger-button" type="submit">Clear student data and reports</button>
+      </div>
+    </form>`);
+  const form = $("#student-reset-form");
+  const submit = form.querySelector('[type="submit"]');
+  const errorMessage = form.querySelector("[data-reset-error]");
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (submit.disabled || form.elements.confirmation.value !== "CLEAR") return;
+    form.setAttribute("aria-busy", "true");
+    submit.disabled = true;
+    errorMessage.hidden = true;
+    try {
+      const result = await api("/api/reset/student-data", { method: "POST", body: JSON.stringify({ confirm: true }) });
+      clearUploadDraftPeriods();
+      selectedReportClass = "";
+      state = normalizeState(result.state);
+      render();
+      form.removeAttribute("aria-busy");
+      closeModal();
+      toast("Local student data and reports cleared.");
+    } catch (error) {
+      errorMessage.textContent = error.message;
+      errorMessage.hidden = false;
+    } finally {
+      form.removeAttribute("aria-busy");
+      submit.disabled = false;
+    }
+  };
 }
 
 function emptyState(title, copy, large = false) {
@@ -1899,6 +1940,7 @@ function bindEvents() {
     if (window.matchMedia("(max-width: 900px)").matches) $("#sidebar").classList.add("open");
     $("#sidebar-toggle").setAttribute("aria-expanded", "true");
   };
+  $("#reset-student-data").onclick = confirmStudentDataReset;
   $("#reset-data").onclick = async () => {
     const typed = prompt("This permanently clears imported students, weeks, sample reports, and report history on this Mac. It cannot be undone. Google credentials and Google Drive files are not deleted.\n\nType CLEAR to confirm.");
     if (typed === null) return;

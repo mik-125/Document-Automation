@@ -17,11 +17,13 @@ import urllib.parse
 import uuid
 import unicodedata
 import zipfile
+from contextlib import ExitStack
 from functools import lru_cache
 from datetime import UTC, date, datetime
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
 from backend.sheet_weeks import split_week_blocks
@@ -80,6 +82,7 @@ STATIC_FILES = {
 }
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 DB = Database(DATA_DIR / "brightline.db")
+POST_LOCK = Lock()
 GOOGLE_OAUTH_REDIRECT_URI = "http://127.0.0.1:8000/api/google/oauth/callback"
 GOOGLE_OAUTH_FLOWS: dict[str, tuple[float, Any]] = {}
 
@@ -2445,9 +2448,12 @@ class AppHandler(BaseHTTPRequestHandler):
             return
         if not self._require_authorized():
             return
+        request_scope = ExitStack()
         try:
             path = self._path()
             payload = self._read_json()
+            # Keep imports and report generation from writing during a reset.
+            request_scope.enter_context(POST_LOCK)
             student_report_match = re.fullmatch(
                 r"/api/reports/student/([a-f0-9]+)/(preview|download)", path
             )
@@ -2612,12 +2618,26 @@ class AppHandler(BaseHTTPRequestHandler):
             if issue_match:
                 self._resolve_issue(issue_match.group(1), payload)
                 return
-            if path == "/api/reset":
+            if path in {"/api/reset", "/api/reset/student-data"}:
                 if payload.get("confirm") is not True:
                     raise ValidationError("Reset confirmation is required.")
-                DB.clear_all()
-                for generated_folder in (REPORT_DIR, EXPORT_DIR, EXAMPLE_DIR, PDF_TEMPLATE_DIR):
-                    shutil.rmtree(generated_folder, ignore_errors=True)
+                keep_class_setup = path == "/api/reset/student-data"
+                DB.clear_all(keep_class_setup=keep_class_setup)
+                if keep_class_setup:
+                    for folder in (REPORT_DIR, EXPORT_DIR):
+                        try:
+                            shutil.rmtree(folder)
+                        except FileNotFoundError:
+                            continue
+                        except OSError:
+                            self._send_json(
+                                {"error": "Student records were cleared, but some report files could not be removed. Check local file permissions and try again."},
+                                HTTPStatus.INTERNAL_SERVER_ERROR,
+                            )
+                            return
+                else:
+                    for folder in (REPORT_DIR, EXPORT_DIR, EXAMPLE_DIR, PDF_TEMPLATE_DIR):
+                        shutil.rmtree(folder, ignore_errors=True)
                 self._send_json({"ok": True, "state": app_state()})
                 return
             self._send_json({"error": "Not found."}, HTTPStatus.NOT_FOUND)
@@ -2634,6 +2654,8 @@ class AppHandler(BaseHTTPRequestHandler):
                 {"error": "The request could not be completed."},
                 HTTPStatus.INTERNAL_SERVER_ERROR,
             )
+        finally:
+            request_scope.close()
 
     def _send_archive_result(
         self, archive: Path | None, manifest: dict[str, Any], filename: str

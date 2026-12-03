@@ -42,6 +42,7 @@ The browser upload workflow does not accept CSV. Mapped CSV and the legacy Royal
 - Keep `data/`, `output/`, `tmp/`, `.env`, `.venv/`, `__pycache__/`, `*.pyc`, credential-like JSON, tokens, backups, and `.DS_Store` untracked.
 - Use a temporary `BRIGHTLINE_DATA_DIR` for tests and experiments. Never aim reset, migration, or destructive test flows at the maintainer's real data directory.
 - Clearing local Brightline data must not delete report Docs already created in Google Drive.
+- The Data Inbox reset requires typed confirmation and clears students, reporting periods, scores, comments, imports, review items, local reports, and exports across all weeks. Preserve classes, template mappings, completed samples, and the Google connection. The full Connections reset also removes class setup.
 
 ## Required user workflow and readiness
 
